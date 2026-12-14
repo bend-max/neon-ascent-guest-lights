@@ -16,13 +16,43 @@ input{text-transform:uppercase}input:focus::placeholder{color:transparent}.notic
 <section aria-labelledby="colorTitle"><h2 id="colorTitle">CHOOSE YOUR COLOR</h2><div class="skins" role="group" aria-label="בחירת תאורה"></div></section>
 <section class="composer" aria-labelledby="messageTitle"><h2 id="messageTitle">ADD YOUR MESSAGE</h2><form id="messageForm"><input id="message" aria-label="הודעת ניאון" maxlength="100" placeholder="SAY SOMETHING" dir="auto" autocomplete="off"><div class="fieldMeta" hidden><span>כל הודעה מצטרפת לרצף לפי סדר השליחה</span><span id="count">0 / 100</span></div><div class="sendRow"><button class="send" type="submit" disabled>SEND</button></div></form><div class="notice" role="status" id="notice"></div><div class="tickets" id="tickets" hidden></div></section>
 <div class="now" id="now" hidden></div><button class="reconnect" id="retry" type="button">↻ רענון חיבור</button><span id="previewText" hidden></span></main>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script><script>
+<script>
 (()=>{
+// Small MQTT 3.1.1 WebSocket transport for public event-display messages.
+function createNeonRelay(topic,onData,onStatus){
+ const enc=new TextEncoder(),dec=new TextDecoder();
+ const id='neon'+Math.random().toString(36).slice(2)+Date.now().toString(36);
+ let ws=null,ready=false,stopped=true,retry=null,ping=null,deadline=null,lastReceive=0,buffer=new Uint8Array(0),epoch=0;
+ const str=s=>{const a=enc.encode(s);return [a.length>>8,a.length&255,...a];};
+ function packet(type,bytes){let n=bytes.length,len=[];do{let d=n%128;n=Math.floor(n/128);if(n)d|=128;len.push(d);}while(n);return new Uint8Array([type,...len,...bytes]);}
+ function raw(type,bytes=[]){if(ws?.readyState===1)ws.send(packet(type,bytes));}
+ function cleanup(){ready=false;clearInterval(ping);clearTimeout(deadline);clearTimeout(retry);retry=null;const old=ws;ws=null;epoch++;if(old){old.onclose=old.onerror=old.onmessage=old.onopen=null;old.close();}}
+ function fail(){if(stopped)return;cleanup();onStatus(false);retry=setTimeout(connect,1800+Math.random()*700);}
+ function handle(type,a){
+  lastReceive=Date.now();
+  if(type===2){if(a[1]!==0){fail();return;}raw(0x82,[0,1,...str(topic),0]);}
+  if(type===9){if(a[2]===128){fail();return;}clearTimeout(deadline);ready=true;onStatus(true);}
+  if(type===3){const n=(a[0]<<8)|a[1];let off=2+n;if(off>a.length)return;try{onData(JSON.parse(dec.decode(a.slice(off))));}catch{}}
+ }
+ function connect(){
+  if(stopped)return;cleanup();const current=epoch;buffer=new Uint8Array(0);lastReceive=Date.now();
+  try{ws=new WebSocket('wss://broker.emqx.io:8084/mqtt','mqtt');}catch{fail();return;}ws.binaryType='arraybuffer';
+  deadline=setTimeout(fail,15000);
+  ws.onopen=()=>{if(current!==epoch)return;raw(0x10,[...str('MQTT'),4,2,0,25,...str(id)]);ping=setInterval(()=>{if(Date.now()-lastReceive>40000)fail();else raw(0xc0);},12000);};
+  ws.onmessage=e=>{if(current!==epoch)return;const data=new Uint8Array(e.data),joined=new Uint8Array(buffer.length+data.length);joined.set(buffer);joined.set(data,buffer.length);buffer=joined;
+   while(buffer.length>=2){let n=0,m=1,i=1,d;do{if(i>=buffer.length)return;d=buffer[i++];n+=(d&127)*m;m*=128;if(i>5){fail();return;}}while(d&128);if(n>262144){fail();return;}if(buffer.length<i+n)return;const type=buffer[0]>>4,a=buffer.slice(i,i+n);buffer=buffer.slice(i+n);handle(type,a);}
+  };ws.onerror=()=>{if(current===epoch)fail();};ws.onclose=()=>{if(current===epoch)fail();};
+ }
+ return {id,get ready(){return ready;},publish(dest,data){if(!ready)return false;const bytes=enc.encode(JSON.stringify(data));if(bytes.length>240000)return false;raw(0x30,[...str(dest),...bytes]);return true;},start(){if(!stopped)return;stopped=false;connect();},restart(){stopped=false;connect();},stop(){stopped=true;cleanup();}};
+}
+
 const ROOM='neon-601eac4325e942f5985ccc49',$=id=>document.getElementById(id),skins=[['original','ורוד וכחול','AFTER HOURS','#ed36e9','#29d9ff'],['amber','ענבר וסגול','GOLDEN GLOW','#ffa62c','#a34eff'],['teal','ירוק וכחול','ELECTRIC MINT','#4aff80','#487dff'],['red','אדום וכחול','HOT PLAYER','#ff456a','#4972ff'],['gold','זהב ומג׳נטה','BONUS LEVEL','#e7db38','#ef3ecb'],['mintamber','מנטה וענבר','MINT GLOW','#65ffd1','#ffbe64']];
-let peer=null,conn=null,gen=0,retry=null,attempt=0,lastBeat=0,connected=false,state=null,pendingSkin=null,skinTimer=null,lastSend=0,closed=false;
+let lastBeat=0,connected=false,state=null,pendingSkin=null,skinTimer=null,lastSend=0,closed=false;
+const relayTopic='wix-neon/601eac43-25e9-42f5-985c-cc494ce1ea34/live-v3',client='p_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
+const relay=createNeonRelay(relayTopic+'/clients/'+client,receive,ready=>{status(false,ready?'מחפשים את הפריים הפעיל…':'מחברים אתכם מחדש…');if(ready)send({type:'hello'});});
 let history=[];try{history=JSON.parse(localStorage.getItem('neon-message-history-v2')||'[]').slice(-15);}catch{}
 function save(){try{localStorage.setItem('neon-message-history-v2',JSON.stringify(history.slice(-15)));}catch{}}
-function send(d){if(conn?.open){try{conn.send(d);return true;}catch{}}return false;}
+function send(d){return relay.publish(relayTopic+'/commands',{client,command:d});}
 function status(on,text){connected=on;$('connection').textContent=text;$('connection').classList.toggle('live',on);document.querySelectorAll('.skin').forEach(b=>b.disabled=!on);$('retry').hidden=false;updateForm();}
 function updateForm(){$('count').textContent=$('message').value.length+' / 100';document.querySelector('.send').disabled=!$('message').value.trim();}
 function renderTickets(){const box=$('tickets');box.replaceChildren();for(const item of history.slice(-3).reverse()){const card=document.createElement('div');card.className='ticket';card.textContent=item.text;const label=document.createElement('span');const included=state?.ribbon?.some(q=>q.id===item.id);label.textContent=item.error?item.error:!item.ack?'ממתינה לחיבור — תישלח אוטומטית':included?'✦ ההודעה שלכם ברצף הניאון':'✓ ההודעה התקבלה';card.append(label);box.append(card);}}
@@ -31,12 +61,23 @@ function apply(d){state=d;const skin=skins.find(x=>x[0]===d.skin);if(skin){docum
  save();renderTickets();$('now').replaceChildren();$('now').textContent=d.ribbon?.length?d.ribbon.length+' מסרים ברצף הניאון · מלמטה למעלה':'wix unleashed hackathon';
 }
 function flush(){if(!connected)return;if(pendingSkin)send({type:'set-skin',skin:pendingSkin});for(const h of history)if(!h.ack&&!h.error)send({type:'enqueue-message',id:h.id,text:h.text});}
-function recover(){if(closed||retry)return;status(false,'מחברים אתכם מחדש…');retry=setTimeout(()=>{retry=null;connect();},Math.min(5000,500*2**Math.min(attempt++,3))+Math.random()*400);}
-function connect(){if(closed)return;gen++;const n=gen;clearTimeout(retry);retry=null;conn=null;if(peer){try{peer.destroy();}catch{}}status(false,'מחברים אתכם לפריים…');lastBeat=Date.now();if(!window.Peer){status(false,'החיבור לא נטען. רעננו את העמוד');return;}peer=new Peer({debug:0});
- peer.on('open',()=>{if(n!==gen)return;conn=peer.connect(ROOM,{reliable:true,serialization:'json',metadata:{role:'phone'}});conn.on('open',()=>{if(n!==gen)return;lastBeat=Date.now();attempt=0;status(false,'בודקים את החיבור לפריים…');send({type:'hello'});});conn.on('data',d=>{if(n!==gen)return;lastBeat=Date.now();status(true,'מחוברים לפריים');if(d?.type==='live-state'){apply(d.state);flush();}if(d?.type==='skin-state')apply({...(state||{queue:[],seen:[]}),skin:d.skin});if(d?.type==='message-ack'){const item=history.find(h=>h.id===d.id);if(item){item.ack=true;item.number=d.number;save();renderTickets();$('notice').textContent='✦ ההודעה נוספה לרצף הניאון';}}if(d?.type==='message-error'){const item=history.find(h=>h.id===d.id);if(item)item.error=d.message;save();renderTickets();$('notice').textContent=d.message;}});conn.on('close',()=>{if(n===gen)recover();});conn.on('error',()=>{if(n===gen)recover();});});peer.on('error',()=>{if(n===gen)recover();});peer.on('disconnected',()=>{if(n===gen)recover();});}
+function receive(d){
+ if(!d||!['live-state','pong','message-ack','message-error'].includes(d.type))return;
+ lastBeat=Date.now();
+ if(d.type==='live-state'){if(!d.state||!skins.some(s=>s[0]===d.state.skin))return;status(true,'מחוברים לפריים');apply(d.state);flush();}
+ if(d.type==='message-ack'){const item=history.find(h=>h.id===d.id);if(item){item.ack=true;item.number=d.number;save();renderTickets();$('notice').textContent='✦ ההודעה נוספה לרצף הניאון';}}
+ if(d.type==='message-error'){$('notice').textContent=d.message||'לא ניתן לשלוח כרגע';}
+}
+function connect(){closed=false;status(false,'מחברים אתכם לפריים…');lastBeat=Date.now();relay.restart();}
 for(const [key,label,name,a,b] of skins){const el=document.createElement('button');el.type='button';el.className='skin';el.dataset.skin=key;el.setAttribute('aria-label',label);el.setAttribute('aria-pressed','false');el.style.setProperty('--x',a);el.style.setProperty('--y',b);el.innerHTML='<span class="swatch" aria-hidden="true"></span><span class="skinName">'+label+'</span>';el.onclick=()=>{pendingSkin=key;clearTimeout(skinTimer);skinTimer=setTimeout(()=>{lastSend=Date.now();flush();},Math.max(0,180-(Date.now()-lastSend)));navigator.vibrate?.(12);};document.querySelector('.skins').append(el);}
 $('message').oninput=()=>{updateForm();$('previewText').textContent=$('message').value.trim()||'MAKE SOME NEON';};
 $('messageForm').onsubmit=e=>{e.preventDefault();const text=$('message').value.trim().toUpperCase();if(!text)return;const id='m_'+Date.now()+'_'+Math.random().toString(36).slice(2);history.push({id,text,ack:false});save();renderTickets();$('message').value='';$('previewText').textContent='MAKE SOME NEON';updateForm();$('notice').textContent=connected?'מוסיפים את ההודעה לרצף…':'ההודעה שמורה כאן ותישלח כשהחיבור יחזור';flush();navigator.vibrate?.([12,30,12]);};
-$('retry').onclick=()=>{attempt=0;connect();};window.addEventListener('online',()=>{if(!connected)connect();});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!connected||Date.now()-lastBeat>6500))connect();});setInterval(()=>{if(closed)return;if(conn?.open){send({type:'ping'});flush();}if(Date.now()-lastBeat>6500)recover();},2000);window.addEventListener('pagehide',()=>{closed=true;gen++;clearTimeout(retry);peer?.destroy();});window.addEventListener('pageshow',e=>{if(e.persisted){closed=false;connect();}});renderTickets();connect();
+$('retry').onclick=connect;
+window.addEventListener('online',connect);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!connected||Date.now()-lastBeat>10000))connect();});
+setInterval(()=>{if(closed)return;if(relay.ready){send({type:'hello'});flush();}if(Date.now()-lastBeat>12000)status(false,relay.ready?'ממתינים לפריים — השאירו את הכלי פתוח במחשב':'מחברים אתכם מחדש…');},4000);
+window.addEventListener('pagehide',()=>{closed=true;relay.stop();});
+window.addEventListener('pageshow',e=>{if(e.persisted)connect();});
+renderTickets();connect();
 })();
 </script></body></html>
