@@ -11,9 +11,9 @@ input{text-transform:uppercase}input:focus::placeholder{color:transparent}.notic
 .skin:nth-child(2) .swatch,.skin:nth-child(3) .swatch,.skin:nth-child(5) .swatch{animation-duration:14s}
 @keyframes referenceFlow{from{transform:translate(-6%,-3%) rotate(-9deg) scale(1.05)}to{transform:translate(6%,3%) rotate(9deg) scale(1.05)}}
 @media(prefers-reduced-motion:reduce){.swatch{animation:none!important}}
-</style></head><body><main dir="ltr">
+.sceneSwitch{margin:0 0 28px}.sceneButtons{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sceneChoice{background:none;color:var(--lime);border:1px solid var(--lime);border-radius:8px;padding:12px 6px;font:14px Arial}.sceneChoice[aria-pressed=true]{background:var(--lime);color:#1b1b1b}.sceneChoice:disabled{opacity:.5}</style></head><body><main dir="ltr">
 <header class="masthead"><div class="titleRow"><h1>HACKATHON</h1><span class="wix" aria-label="Wix">WIX</span></div><span class="secondLine">UNLEASHED</span><div class="connectionRow"><span id="connection" class="badge" role="status">מחברים אתכם לפריים…</span></div></header>
-<section aria-labelledby="colorTitle"><h2 id="colorTitle">CHOOSE YOUR COLOR</h2><div class="skins" role="group" aria-label="בחירת תאורה"></div></section>
+<section class="sceneSwitch"><h2>CHOOSE YOUR SCENE</h2><div class="sceneButtons"><button class="sceneChoice" data-mode="escalator" aria-pressed="false">ESCALATOR</button><button class="sceneChoice" data-mode="traffic" aria-pressed="false">TRAFFIC</button></div></section><section aria-labelledby="colorTitle"><h2 id="colorTitle">CHOOSE YOUR COLOR</h2><div class="skins" role="group" aria-label="בחירת תאורה"></div></section>
 <section class="composer" aria-labelledby="messageTitle"><h2 id="messageTitle">ADD YOUR MESSAGE</h2><form id="messageForm"><input id="message" aria-label="הודעת ניאון" maxlength="100" placeholder="SAY SOMETHING" dir="auto" autocomplete="off"><div class="fieldMeta" hidden><span>כל הודעה מצטרפת לרצף לפי סדר השליחה</span><span id="count">0 / 100</span></div><div class="sendRow"><button class="send" type="submit" disabled>SEND</button></div></form><div class="notice" role="status" id="notice"></div><div class="tickets" id="tickets" hidden></div></section>
 <div class="now" id="now" hidden></div><button class="reconnect" id="retry" type="button">↻ רענון חיבור</button><span id="previewText" hidden></span></main>
 <script>
@@ -47,20 +47,20 @@ function createNeonRelay(topic,onData,onStatus){
 }
 
 const ROOM='neon-601eac4325e942f5985ccc49',$=id=>document.getElementById(id),skins=[['original','ורוד וכחול','AFTER HOURS','#ed36e9','#29d9ff'],['amber','ענבר וסגול','GOLDEN GLOW','#ffa62c','#a34eff'],['teal','ירוק וכחול','ELECTRIC MINT','#4aff80','#487dff'],['red','אדום וכחול','HOT PLAYER','#ff456a','#4972ff'],['gold','זהב ומג׳נטה','BONUS LEVEL','#e7db38','#ef3ecb'],['mintamber','מנטה וענבר','MINT GLOW','#65ffd1','#ffbe64']];
-let lastBeat=0,connected=false,state=null,pendingSkin=null,skinTimer=null,lastSend=0,closed=false;
-const relayTopic='wix-neon/601eac43-25e9-42f5-985c-cc494ce1ea34/live-v5',client='p_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
+let lastBeat=0,connected=false,state=null,pendingSkin=null,pendingScene=null,skinTimer=null,lastSend=0,closed=false;
+const relayTopic='wix-neon/601eac43-25e9-42f5-985c-cc494ce1ea34/live-v6',client='p_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
 const relay=createNeonRelay(relayTopic+'/clients/'+client,receive,ready=>{status(false,ready?'מחפשים את הפריים הפעיל…':'מחברים אתכם מחדש…');if(ready)send({type:'hello'});});
 let history=[];try{history=JSON.parse(localStorage.getItem('neon-message-history-v2')||'[]').slice(-15);}catch{}
 function save(){try{localStorage.setItem('neon-message-history-v2',JSON.stringify(history.slice(-15)));}catch{}}
 function send(d){return relay.publish(relayTopic+'/commands',{client,command:d});}
-function status(on,text){connected=on;$('connection').textContent=text;$('connection').classList.toggle('live',on);document.querySelectorAll('.skin').forEach(b=>b.disabled=!on);$('retry').hidden=false;updateForm();}
+function status(on,text){connected=on;$('connection').textContent=text;$('connection').classList.toggle('live',on);document.querySelectorAll('.skin,.sceneChoice').forEach(b=>b.disabled=!on);$('retry').hidden=false;updateForm();}
 function updateForm(){$('count').textContent=$('message').value.length+' / 100';document.querySelector('.send').disabled=!$('message').value.trim();}
 function renderTickets(){const box=$('tickets');box.replaceChildren();for(const item of history.slice(-3).reverse()){const card=document.createElement('div');card.className='ticket';card.textContent=item.text;const label=document.createElement('span');const included=state?.ribbon?.some(q=>q.id===item.id);label.textContent=item.error?item.error:!item.ack?'ממתינה לחיבור — תישלח אוטומטית':included?'✦ ההודעה שלכם ברצף הניאון':'✓ ההודעה התקבלה';card.append(label);box.append(card);}}
-function apply(d){state=d;const skin=skins.find(x=>x[0]===d.skin);if(skin){document.documentElement.style.setProperty('--a',skin[3]);document.documentElement.style.setProperty('--b',skin[4]);document.querySelectorAll('.skin').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.skin===d.skin)));if(pendingSkin===d.skin)pendingSkin=null;}
+function apply(d){state=d;document.querySelectorAll('.sceneChoice').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===d.scene)));if(pendingScene===d.scene)pendingScene=null;const skin=skins.find(x=>x[0]===d.skin);if(skin){document.documentElement.style.setProperty('--a',skin[3]);document.documentElement.style.setProperty('--b',skin[4]);document.querySelectorAll('.skin').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.skin===d.skin)));if(pendingSkin===d.skin)pendingSkin=null;}
  for(const h of history){const known=d.ribbon?.find(x=>x.id===h.id)||d.seen?.find(x=>x.id===h.id);if(known){h.ack=true;h.number=known.number;}}
  save();renderTickets();$('now').replaceChildren();$('now').textContent=d.ribbon?.length?d.ribbon.length+' מסרים ברצף הניאון · מלמטה למעלה':'wix unleashed hackathon';
 }
-function flush(){if(!connected)return;if(pendingSkin)send({type:'set-skin',skin:pendingSkin});for(const h of history)if(!h.ack&&!h.error)send({type:'enqueue-message',id:h.id,text:h.text});}
+function flush(){if(!connected)return;if(pendingScene)send({type:'set-scene',scene:pendingScene});if(pendingSkin)send({type:'set-skin',skin:pendingSkin});for(const h of history)if(!h.ack&&!h.error)send({type:'enqueue-message',id:h.id,text:h.text});}
 function receive(d){
  if(!d||!['live-state','pong','message-ack','message-error'].includes(d.type))return;
  lastBeat=Date.now();
@@ -70,6 +70,7 @@ function receive(d){
 }
 function connect(){closed=false;status(false,'מחברים אתכם לפריים…');lastBeat=Date.now();relay.restart();}
 for(const [key,label,name,a,b] of skins){const el=document.createElement('button');el.type='button';el.className='skin';el.dataset.skin=key;el.setAttribute('aria-label',label);el.setAttribute('aria-pressed','false');el.style.setProperty('--x',a);el.style.setProperty('--y',b);el.innerHTML='<span class="swatch" aria-hidden="true"></span><span class="skinName">'+label+'</span>';el.onclick=()=>{pendingSkin=key;clearTimeout(skinTimer);skinTimer=setTimeout(()=>{lastSend=Date.now();flush();},Math.max(0,180-(Date.now()-lastSend)));navigator.vibrate?.(12);};document.querySelector('.skins').append(el);}
+document.querySelectorAll('.sceneChoice').forEach(b=>b.onclick=()=>{pendingScene=b.dataset.mode;flush();});
 $('message').oninput=()=>{updateForm();$('previewText').textContent=$('message').value.trim()||'MAKE SOME NEON';};
 $('messageForm').onsubmit=e=>{e.preventDefault();const text=$('message').value.trim().toUpperCase();if(!text)return;const id='m_'+Date.now()+'_'+Math.random().toString(36).slice(2);history.push({id,text,ack:false});save();renderTickets();$('message').value='';$('previewText').textContent='MAKE SOME NEON';updateForm();$('notice').textContent=connected?'מוסיפים את ההודעה לרצף…':'ההודעה שמורה כאן ותישלח כשהחיבור יחזור';flush();navigator.vibrate?.([12,30,12]);};
 $('retry').onclick=connect;
