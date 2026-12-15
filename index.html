@@ -48,7 +48,7 @@ function createNeonRelay(topic,onData,onStatus){
 
 const ROOM='neon-601eac4325e942f5985ccc49',$=id=>document.getElementById(id),skins=[['original','ורוד וכחול','AFTER HOURS','#ed36e9','#29d9ff'],['amber','ענבר וסגול','GOLDEN GLOW','#ffa62c','#a34eff'],['teal','ירוק וכחול','ELECTRIC MINT','#4aff80','#487dff'],['red','אדום וכחול','HOT PLAYER','#ff456a','#4972ff'],['gold','זהב ומג׳נטה','BONUS LEVEL','#e7db38','#ef3ecb'],['mintamber','מנטה וענבר','MINT GLOW','#65ffd1','#ffbe64']];
 let lastBeat=0,connected=false,state=null,pendingSkin=null,skinTimer=null,lastSend=0,closed=false;
-const relayTopic='wix-neon/601eac43-25e9-42f5-985c-cc494ce1ea34/live-v4',client='p_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
+const relayTopic='wix-neon/601eac43-25e9-42f5-985c-cc494ce1ea34/live-v5',client='p_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);
 const relay=createNeonRelay(relayTopic+'/clients/'+client,receive,ready=>{status(false,ready?'מחפשים את הפריים הפעיל…':'מחברים אתכם מחדש…');if(ready)send({type:'hello'});});
 let history=[];try{history=JSON.parse(localStorage.getItem('neon-message-history-v2')||'[]').slice(-15);}catch{}
 function save(){try{localStorage.setItem('neon-message-history-v2',JSON.stringify(history.slice(-15)));}catch{}}
